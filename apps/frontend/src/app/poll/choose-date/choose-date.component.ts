@@ -1,5 +1,5 @@
 import {HttpClient} from '@angular/common/http';
-import {AfterViewInit, ChangeDetectorRef, Component, ElementRef, inject, TemplateRef, ChangeDetectionStrategy} from '@angular/core';
+import {AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, inject, Injectable, TemplateRef} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {
   ActivatedRoute,
@@ -25,11 +25,12 @@ import {
   CalendarWeekViewComponent,
   CalendarEventTitleComponent,
   CalendarDatePipe,
+  CalendarUtils,
   DateAdapter,
   provideCalendar,
 } from 'angular-calendar';
 import {adapterFactory} from 'angular-calendar/date-adapters/date-fns';
-import {WeekViewHourSegment} from 'calendar-utils';
+import {GetWeekViewArgs, WeekDay, WeekView, WeekViewHourSegment} from 'calendar-utils';
 import {addMinutes, differenceInMinutes, endOfWeek} from 'date-fns';
 import {fromEvent} from 'rxjs';
 import {finalize, takeUntil} from 'rxjs/operators';
@@ -37,6 +38,17 @@ import {finalize, takeUntil} from 'rxjs/operators';
 import {environment} from '../../../environments/environment';
 import {CreatePollEventDto} from '../../model';
 import {ChooseDateService} from '../services/choose-date.service';
+
+@Injectable()
+class ChooseDateCalendarUtils extends CalendarUtils {
+  override getWeekView(args: GetWeekViewArgs): WeekView {
+    const view = super.getWeekView(args);
+    if (view.allDayEventRows.length === 0) {
+      view.allDayEventRows.push({id: 'reserved', row: []});
+    }
+    return view;
+  }
+}
 
 @Component({
   selector: 'app-choose-date',
@@ -47,6 +59,11 @@ import {ChooseDateService} from '../services/choose-date.service';
     provideCalendar({
       provide: DateAdapter,
       useFactory: adapterFactory,
+    }, {
+      utils: {
+        provide: CalendarUtils,
+        useClass: ChooseDateCalendarUtils,
+      },
     })
   ],
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -86,6 +103,7 @@ export class ChooseDateComponent implements AfterViewInit {
   noteEvent?: CalendarEvent;
   disabledBefore = Date.now() - 15 * 60 * 1000;
   segments = 4;
+  days: WeekDay[] = [];
 
   constructor(
   ) {
@@ -184,6 +202,24 @@ export class ChooseDateComponent implements AfterViewInit {
   createAllDayEvent(date: Date) {
     this.chooseDateService.addEvent(date, date, undefined, true);
     this.refresh();
+  }
+
+  onAllDaySpaceClick(event: MouseEvent) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) {
+      return;
+    }
+
+    const dayColumn = target.closest('.cal-all-day-events > .cal-day-columns > .cal-day-column');
+    if (!dayColumn) {
+      return;
+    }
+
+    const dayColumns = Array.from(dayColumn.parentElement!.querySelectorAll(':scope > .cal-day-column'));
+    const day = this.days[dayColumns.indexOf(dayColumn)];
+    if (day) {
+      this.createAllDayEvent(day.date);
+    }
   }
 
   deleteEvent(event: CalendarEvent) {
